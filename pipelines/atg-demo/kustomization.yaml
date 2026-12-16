@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ai-generate-tests-atg.yaml
+  - agentic-test-generation-atg.yaml
+  - atg-demo-issue-template.yaml
+configMapGenerator:
+  - name: atg-consumer-script
+    files:
+      - atg_consumer.py
+generatorOptions:
+  disableNameSuffixHash: true

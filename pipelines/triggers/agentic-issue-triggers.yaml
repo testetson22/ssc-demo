@@ -6,6 +6,7 @@
 #
 #   /remediate       ->  agentic-cve-remediation   (reads a decision from the issue)
 #   /generate-tests  ->  agentic-test-generation   (unit tests; no decision needed)
+#   /generate-tests-atg -> agentic-test-generation-atg (pinned ATG consumer demo)
 #   /generate-tests-functional   ->  agentic-test-generation-functional
 #   /generate-tests-integration  ->  agentic-test-generation-integration
 #
@@ -675,6 +676,41 @@ spec:
         - ref: test-generation-issue-binding
       template:
         ref: test-generation-issue-template
+    - name: gitlab-issue-generate-tests-atg
+      interceptors:
+        - ref:
+            name: gitlab
+          params:
+            - name: secretRef
+              value:
+                secretName: gitlab-webhook-secret
+                secretKey: secretToken
+            - name: eventTypes
+              value:
+                - "Note Hook"
+        - ref:
+            name: cel
+          params:
+            - name: filter
+              value: >-
+                body.object_attributes.noteable_type == 'Issue' &&
+                body.object_attributes.system == false &&
+                body.object_attributes.note.matches('^/generate-tests-atg(\s|$)')
+            - name: overlays
+              value:
+                - key: git_host
+                  expression: >-
+                    body.project.git_http_url.parseURL().host
+                - key: base_branch
+                  expression: >-
+                    (has(body.project.default_branch) && body.project.default_branch != null) ? body.project.default_branch : "main"
+                - key: issue_iid
+                  expression: >-
+                    (has(body.issue) && has(body.issue.iid) && body.issue.iid != null) ? string(body.issue.iid) : ""
+      bindings:
+        - ref: test-generation-issue-binding
+      template:
+        ref: atg-demo-issue-template
     - name: gitlab-issue-generate-tests-functional
       interceptors:
         # 1) Validate the shared secret token and that this is a comment event.

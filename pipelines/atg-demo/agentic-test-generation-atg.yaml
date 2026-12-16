@@ -1,0 +1,258 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  labels:
+    pipelines.openshift.io/runtime: generic
+    pipelines.openshift.io/strategy: docker
+    pipelines.openshift.io/used-by: build-cloud
+  name: agentic-test-generation-atg
+spec:
+  description: >-
+    TSSC consumer path for an ATG-pinned Java checkout. The legacy
+    agentic-test-generation Pipeline remains unchanged and available for
+    rollback. This demo Pipeline pins its checkout to the revision configured
+    by the ATG profile and fails before submitting if the clone differs.
+  params:
+    - name: git-url
+      type: string
+      description: Source repository or mirror containing the pinned commit.
+    - name: revision
+      type: string
+      description: Must match the immutable revision configured in ATG.
+      default: 01a18a1b40e151ffcc1d7bef86bf335f87999750
+    - name: subdirectory
+      type: string
+      default: source
+    - name: verify-commit
+      type: string
+      default: "false"
+    - name: certificate-identity
+      type: string
+      default: userX@demo.redhat.com
+    - name: oidc-issuer
+      type: string
+      default: https://sso.<domain>/realms/trusted-artifact-signer
+    - name: rekor-url
+      type: string
+      default: http://rekor-server.tssc-tas.svc
+    - name: tuf-mirror
+      type: string
+      default: http://tuf.tssc-tas.svc
+    - name: git-host
+      type: string
+      default: ""
+    - name: scm-provider
+      type: string
+      default: gitlab
+    - name: base-branch
+      type: string
+      default: main
+    - name: scm-secret-name
+      type: string
+      default: scm-auth-secret
+    - name: issue-iid
+      type: string
+      description: Issue number linked from the generated-tests PR/MR.
+    - name: test-instructions
+      type: string
+      description: Broad test-generation objective sent to ATG.
+      default: >-
+        Add deterministic, offline unit tests for public service and business
+        behavior that is not currently covered. Do not change production code,
+        dependencies, or non-test files.
+    - name: agent-image
+      type: string
+      default: quay.io/sscdemo/ai-agent-maven-aider:v1.0.1
+    - name: atg-api-url
+      type: string
+      default: http://atg-demo-run3-standalone-atg.atg-demo-flpath-5195.svc:8080
+    - name: atg-repository-url
+      type: string
+      default: https://github.com/lzspangler/spring-boot-example-application
+    - name: atg-profile-id
+      type: string
+      default: ssc-java17-maven
+    - name: atg-profile-version
+      type: string
+      default: 1.0.10
+    - name: atg-profile-digest
+      type: string
+      default: sha256:3bd217ac79ba422cc5c846a405fb45dab5567ca027375138345268c22c1b3bc5
+    - name: atg-subdirectory
+      type: string
+      default: .
+    - name: atg-base-branch
+      type: string
+      description: Base branch configured by the ATG execution profile.
+      default: main
+    - name: atg-poll-interval
+      type: string
+      default: "5"
+    - name: atg-timeout-seconds
+      type: string
+      default: "1800"
+  results:
+    - name: CHAINS-GIT_URL
+      value: $(tasks.clone-repository.results.url)
+    - name: CHAINS-GIT_COMMIT
+      value: $(tasks.clone-repository.results.commit)
+    - name: TESTS_ADDED
+      value: $(tasks.ai-generate-tests-atg.results.TESTS_ADDED)
+    - name: ATG_RUN_ID
+      value: $(tasks.ai-generate-tests-atg.results.ATG_RUN_ID)
+    - name: ATG_PATCH_DIGEST
+      value: $(tasks.ai-generate-tests-atg.results.PATCH_DIGEST)
+    - name: ATG_TEST_ARTIFACT_DIGEST
+      value: $(tasks.ai-generate-tests-atg.results.TEST_ARTIFACT_DIGEST)
+    - name: ATG_RESULT_ARTIFACT_REF
+      value: $(tasks.ai-generate-tests-atg.results.RESULT_ARTIFACT_REF)
+    - name: ATG_CLEANUP_CONFIRMED
+      value: $(tasks.ai-generate-tests-atg.results.CLEANUP_CONFIRMED)
+    - name: PR_URL
+      value: $(tasks.open-pr.results.PR_URL)
+  tasks:
+    - name: clone-repository
+      params:
+        - name: url
+          value: $(params.git-url)
+        - name: revision
+          value: $(params.revision)
+      taskRef:
+        name: git-clone
+      workspaces:
+        - name: output
+          workspace: workspace
+        - name: basic-auth
+          workspace: git-auth
+    - name: verify-commit
+      params:
+        - name: certificate-identity
+          value: $(params.certificate-identity)
+        - name: oidc-issuer
+          value: $(params.oidc-issuer)
+        - name: rekor-url
+          value: $(params.rekor-url)
+        - name: tuf-mirror
+          value: $(params.tuf-mirror)
+      runAfter:
+        - clone-repository
+      taskRef:
+        kind: Task
+        name: verify-commit
+      when:
+        - input: $(params.verify-commit)
+          operator: in
+          values: ["true"]
+      workspaces:
+        - name: repository
+          workspace: workspace
+    - name: package
+      params:
+        - name: SUBDIRECTORY
+          value: $(params.subdirectory)
+      runAfter:
+        - verify-commit
+      taskRef:
+        name: maven
+      workspaces:
+        - name: source
+          workspace: workspace
+        - name: maven_settings
+          workspace: maven-settings
+    - name: ai-generate-tests-atg
+      runAfter:
+        - package
+      taskRef:
+        name: ai-generate-tests-atg
+      params:
+        - name: SUBDIRECTORY
+          value: $(params.subdirectory)
+        - name: ATG_API_URL
+          value: $(params.atg-api-url)
+        - name: ATG_PINNED_COMMIT
+          value: $(params.revision)
+        - name: ATG_REPOSITORY_URL
+          value: $(params.atg-repository-url)
+        - name: ATG_PROFILE_ID
+          value: $(params.atg-profile-id)
+        - name: ATG_PROFILE_VERSION
+          value: $(params.atg-profile-version)
+        - name: ATG_PROFILE_DIGEST
+          value: $(params.atg-profile-digest)
+        - name: ATG_SUBDIRECTORY
+          value: $(params.atg-subdirectory)
+        - name: ATG_BASE_BRANCH
+          value: $(params.atg-base-branch)
+        - name: BASE_BRANCH
+          value: $(params.base-branch)
+        - name: ISSUE_IID
+          value: $(params.issue-iid)
+        - name: TEST_INSTRUCTIONS
+          value: $(params.test-instructions)
+        - name: ATG_CLIENT_IMAGE
+          value: $(params.agent-image)
+        - name: ATG_POLL_INTERVAL
+          value: $(params.atg-poll-interval)
+        - name: ATG_TIMEOUT_SECONDS
+          value: $(params.atg-timeout-seconds)
+      workspaces:
+        - name: source
+          workspace: workspace
+        - name: atg-auth
+          workspace: atg-auth
+    - name: re-run-tests
+      runAfter:
+        - ai-generate-tests-atg
+      taskRef:
+        name: maven
+      when:
+        - input: $(tasks.ai-generate-tests-atg.results.TESTS_ADDED)
+          operator: notin
+          values: ["0"]
+      params:
+        - name: GOALS
+          value: ["verify"]
+        - name: SUBDIRECTORY
+          value: $(params.subdirectory)
+      workspaces:
+        - name: source
+          workspace: workspace
+        - name: maven_settings
+          workspace: maven-settings
+    - name: open-pr
+      runAfter:
+        - re-run-tests
+      taskRef:
+        name: open-pr-tests
+      when:
+        - input: $(tasks.ai-generate-tests-atg.results.TESTS_ADDED)
+          operator: notin
+          values: ["0"]
+      params:
+        - name: SUBDIRECTORY
+          value: $(params.subdirectory)
+        - name: GIT_URL
+          value: $(params.git-url)
+        - name: GIT_HOST
+          value: $(params.git-host)
+        - name: SCM_PROVIDER
+          value: $(params.scm-provider)
+        - name: BASE_BRANCH
+          value: $(params.base-branch)
+        - name: SCM_SECRET_NAME
+          value: $(params.scm-secret-name)
+        - name: ISSUE_IID
+          value: $(params.issue-iid)
+        - name: TEST_CATEGORY
+          value: unit
+        - name: GIT_IMAGE
+          value: $(params.agent-image)
+      workspaces:
+        - name: source
+          workspace: workspace
+  workspaces:
+    - name: workspace
+    - name: maven-settings
+    - name: git-auth
+      optional: true
+    - name: atg-auth

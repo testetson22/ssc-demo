@@ -1,0 +1,63 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata:
+  name: atg-demo-issue-template
+  labels:
+    app.kubernetes.io/part-of: maven-build-ci
+spec:
+  params:
+    - name: git-url
+    - name: git-host
+    - name: base-branch
+      default: main
+    - name: scm-provider
+      default: gitlab
+    - name: subdirectory
+      default: source
+    - name: issue-iid
+      default: ""
+    - name: workspace-size
+      default: 2Gi
+    - name: scm-secret-name
+      default: scm-auth-secret
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1
+      kind: PipelineRun
+      metadata:
+        generateName: agentic-test-generation-atg-issue-
+        labels:
+          app.kubernetes.io/part-of: maven-build-ci
+          tekton.dev/pipeline: agentic-test-generation-atg
+          trigger: gitlab-issue-atg-demo
+      spec:
+        pipelineRef:
+          name: agentic-test-generation-atg
+        params:
+          - name: git-url
+            value: $(tt.params.git-url)
+          - name: git-host
+            value: $(tt.params.git-host)
+          - name: base-branch
+            value: $(tt.params.base-branch)
+          - name: scm-provider
+            value: $(tt.params.scm-provider)
+          - name: subdirectory
+            value: $(tt.params.subdirectory)
+          - name: scm-secret-name
+            value: $(tt.params.scm-secret-name)
+          - name: issue-iid
+            value: $(tt.params.issue-iid)
+        workspaces:
+          - name: workspace
+            volumeClaimTemplate:
+              spec:
+                accessModes: [ReadWriteOnce]
+                resources:
+                  requests:
+                    storage: $(tt.params.workspace-size)
+          - name: maven-settings
+            secret:
+              secretName: maven-settings
+          - name: atg-auth
+            secret:
+              secretName: atg-api-caller

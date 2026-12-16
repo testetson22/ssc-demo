@@ -1,0 +1,166 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: ai-generate-tests-atg
+  labels:
+    app.kubernetes.io/part-of: maven-build-ci
+  annotations:
+    tekton.dev/pipelines.minVersion: "0.41.0"
+    tekton.dev/tags: "atg, testing, maven"
+spec:
+  description: >-
+    Submit the pinned checkout and unit-coverage objective to ATG, verify its
+    content-addressed final result and test-only patch, then apply only new
+    src/test/java files. This task does not receive a model-provider credential.
+  params:
+    - name: SUBDIRECTORY
+      type: string
+      description: Project checkout directory in the shared source workspace.
+      default: source
+    - name: ATG_API_URL
+      type: string
+      description: ATG service URL reachable from this PipelineRun namespace.
+    - name: ATG_PINNED_COMMIT
+      type: string
+      description: Exact source commit configured by the ATG execution profile.
+    - name: ATG_REPOSITORY_URL
+      type: string
+      description: Repository URL pinned in the ATG execution profile.
+    - name: ATG_PROFILE_ID
+      type: string
+    - name: ATG_PROFILE_VERSION
+      type: string
+    - name: ATG_PROFILE_DIGEST
+      type: string
+    - name: ATG_SUBDIRECTORY
+      type: string
+      description: Project subdirectory configured in the ATG execution profile.
+      default: .
+    - name: ATG_BASE_BRANCH
+      type: string
+      description: Default base branch configured in the ATG execution profile.
+      default: main
+    - name: BASE_BRANCH
+      type: string
+      description: Destination branch selected by the TSSC issue trigger.
+    - name: ISSUE_IID
+      type: string
+    - name: TEST_INSTRUCTIONS
+      type: string
+      description: Unit-test objective passed to ATG.
+    - name: ATG_CLIENT_IMAGE
+      type: string
+      description: Python 3.11 and Git image used by the API-only client.
+      default: quay.io/sscdemo/ai-agent-maven-aider:v1.0.1
+    - name: ATG_POLL_INTERVAL
+      type: string
+      default: "5"
+    - name: ATG_TIMEOUT_SECONDS
+      type: string
+      default: "1800"
+  workspaces:
+    - name: source
+      description: Cloned application checkout. Only new test files are applied.
+    - name: atg-auth
+      description: Secret-backed workspace containing a `token` file for ATG API access.
+  results:
+    - name: TESTS_ADDED
+      description: Number of new Java test files applied to the checkout.
+    - name: ATG_RUN_ID
+      description: ATG run ID used for this handoff.
+    - name: PATCH_DIGEST
+      description: Digest of the applied test-only patch.
+    - name: TEST_ARTIFACT_DIGEST
+      description: Digest of the generated test artifact bound by the final manifest.
+    - name: RESULT_ARTIFACT_REF
+      description: Digest of the final ATG execution manifest.
+    - name: CLEANUP_CONFIRMED
+      description: Cleanup flag as recorded by ATG; false is surfaced, never inferred as true.
+    - name: LAST_ERROR
+      description: Bounded diagnostic code. Provider payloads and credentials are not emitted.
+  volumes:
+    - name: atg-consumer-client
+      configMap:
+        name: atg-consumer-script
+        defaultMode: 0444
+        items:
+          - key: atg_consumer.py
+            path: atg_consumer.py
+  steps:
+    - name: submit-and-apply
+      image: $(params.ATG_CLIENT_IMAGE)
+      workingDir: $(workspaces.source.path)/$(params.SUBDIRECTORY)
+      securityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        seccompProfile:
+          type: RuntimeDefault
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - name: atg-consumer-client
+          mountPath: /opt/atg-client
+          readOnly: true
+      env:
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        - name: SOURCE_WORKSPACE
+          value: $(workspaces.source.path)
+        - name: SOURCE_SUBDIRECTORY
+          value: $(params.SUBDIRECTORY)
+        - name: ATG_AUTH_PATH
+          value: $(workspaces.atg-auth.path)
+        - name: ATG_PIPELINE_RUN_UID
+          value: $(context.pipelineRun.uid)
+        - name: ATG_API_URL
+          value: $(params.ATG_API_URL)
+        - name: ATG_PINNED_COMMIT
+          value: $(params.ATG_PINNED_COMMIT)
+        - name: ATG_REPOSITORY_URL
+          value: $(params.ATG_REPOSITORY_URL)
+        - name: ATG_PROFILE_ID
+          value: $(params.ATG_PROFILE_ID)
+        - name: ATG_PROFILE_VERSION
+          value: $(params.ATG_PROFILE_VERSION)
+        - name: ATG_PROFILE_DIGEST
+          value: $(params.ATG_PROFILE_DIGEST)
+        - name: ATG_SUBDIRECTORY
+          value: $(params.ATG_SUBDIRECTORY)
+        - name: ATG_BASE_BRANCH
+          value: $(params.ATG_BASE_BRANCH)
+        - name: BASE_BRANCH
+          value: $(params.BASE_BRANCH)
+        - name: ISSUE_IID
+          value: $(params.ISSUE_IID)
+        - name: ATG_OBJECTIVE
+          value: $(params.TEST_INSTRUCTIONS)
+        - name: ATG_REVIEW_MODE
+          value: automatic
+        - name: ATG_POLL_INTERVAL
+          value: $(params.ATG_POLL_INTERVAL)
+        - name: ATG_TIMEOUT_SECONDS
+          value: $(params.ATG_TIMEOUT_SECONDS)
+        - name: ATG_RESULT_TESTS_ADDED
+          value: $(results.TESTS_ADDED.path)
+        - name: ATG_RESULT_RUN_ID
+          value: $(results.ATG_RUN_ID.path)
+        - name: ATG_RESULT_PATCH_DIGEST
+          value: $(results.PATCH_DIGEST.path)
+        - name: ATG_RESULT_TEST_ARTIFACT_DIGEST
+          value: $(results.TEST_ARTIFACT_DIGEST.path)
+        - name: ATG_RESULT_ARTIFACT_REF
+          value: $(results.RESULT_ARTIFACT_REF.path)
+        - name: ATG_RESULT_CLEANUP_CONFIRMED
+          value: $(results.CLEANUP_CONFIRMED.path)
+        - name: ATG_RESULT_LAST_ERROR
+          value: $(results.LAST_ERROR.path)
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        python3 /opt/atg-client/atg_consumer.py \
+          --workspace "${SOURCE_WORKSPACE}" \
+          --source-subdirectory "${SOURCE_SUBDIRECTORY}" \
+          --token-file "${ATG_AUTH_PATH}/token" \
+          --pipeline-run-uid "${ATG_PIPELINE_RUN_UID}" \
+          --poll-interval "${ATG_POLL_INTERVAL}" \
+          --timeout "${ATG_TIMEOUT_SECONDS}"
