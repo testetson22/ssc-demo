@@ -109,10 +109,22 @@ def validate_clean_checkout(root: Path, expected_commit: str) -> None:
     actual = git(root, "rev-parse", "HEAD").decode("ascii", errors="strict").strip()
     if actual != expected_commit:
         raise ConsumerError("checkout_commit_mismatch")
-    dirty = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    # Tracked files must be unmodified. The shared Maven task intentionally
+    # leaves untracked build-support files (for example maven-generate/
+    # settings.xml) in the workspace; those sit outside the source tree and
+    # cannot affect a test-only patch. Untracked files inside src/ (or a
+    # stray untracked pom.xml) do affect the patch target, so reject them.
+    dirty = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=no")
     if dirty:
         entries = [entry.decode("utf-8", "replace") for entry in dirty.split(b"\0") if entry]
         raise ConsumerError("checkout_not_clean:" + "|".join(entries)[:256])
+    others = git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    for entry in others.split(b"\0"):
+        if not entry:
+            continue
+        name = entry.decode("utf-8", "replace")
+        if name == "pom.xml" or name.startswith("src/"):
+            raise ConsumerError("checkout_not_clean:" + name[:128])
 
 
 def validate_patch_paths(root: Path, patch: bytes, expected_paths: Any) -> list[str]:
