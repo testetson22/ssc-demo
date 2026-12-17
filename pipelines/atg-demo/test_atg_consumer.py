@@ -232,6 +232,16 @@ class ATGConsumerTests(unittest.TestCase):
         finally:
             stub.close()
 
+    def test_accepts_secret_workspace_symlink_token(self):
+        stub = StubATG()
+        try:
+            linked = self.root / "linked-token"
+            linked.symlink_to(self.token_file)
+            client = self.make_client(stub, token_file=linked)
+            self.assertEqual(client.token, "test-token-that-is-long-enough-for-validation")
+        finally:
+            stub.close()
+
     def test_rejects_checkout_mismatch_before_submitting(self):
         stub = StubATG()
         try:

@@ -241,10 +241,13 @@ class ATGConsumer:
     @staticmethod
     def _read_token(path: Path) -> str:
         try:
-            info = path.lstat()
+            # Secret-backed workspaces mount keys as symlinks into ..data;
+            # validate the file behind the link, not the link itself.
+            resolved = path.resolve(strict=True)
+            info = resolved.stat()
             if not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or info.st_mode & 0o022:
                 raise ConsumerError("invalid_atg_token_file")
-            token = path.read_text(encoding="ascii").strip()
+            token = resolved.read_text(encoding="ascii").strip()
         except (OSError, UnicodeError) as exc:
             raise ConsumerError("atg_token_unavailable") from exc
         if len(token) < 24 or len(token) > 512 or re.fullmatch(r"[A-Za-z0-9._~-]+", token) is None:
