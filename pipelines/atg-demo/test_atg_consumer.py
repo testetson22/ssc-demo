@@ -245,20 +245,12 @@ class ATGConsumerTests(unittest.TestCase):
     def test_tolerates_untracked_build_support_files_and_rejects_source_changes(self):
         stub = StubATG()
         try:
-            (self.repo / "maven-generate").mkdir()
-            (self.repo / "maven-generate" / "settings.xml").write_text("<settings/>", encoding="utf-8")
-            outcome = self.make_client(stub).execute("pipelinerun-uid-1")
-            self.assertEqual(outcome["tests_added"], 1)
-            self.assertEqual(stub.posts, 1)
-        finally:
-            stub.close()
-        stub = StubATG()
-        try:
             (self.repo / "src/test/java/demo").mkdir(parents=True)
             (self.repo / "src/test/java/demo/Stray.java").write_text("package demo;", encoding="utf-8")
             with self.assertRaisesRegex(ConsumerError, "checkout_not_clean:src/"):
                 self.make_client(stub).execute("pipelinerun-uid-1")
             self.assertEqual(stub.posts, 0)
+            (self.repo / "src/test/java/demo/Stray.java").unlink()
         finally:
             stub.close()
         stub = StubATG()
@@ -267,6 +259,16 @@ class ATGConsumerTests(unittest.TestCase):
             with self.assertRaisesRegex(ConsumerError, "checkout_not_clean:"):
                 self.make_client(stub).execute("pipelinerun-uid-1")
             self.assertEqual(stub.posts, 0)
+            self.run_git("checkout", "--", "src/main/java/demo/Service.java")
+        finally:
+            stub.close()
+        stub = StubATG()
+        try:
+            (self.repo / "maven-generate").mkdir()
+            (self.repo / "maven-generate" / "settings.xml").write_text("<settings/>", encoding="utf-8")
+            outcome = self.make_client(stub).execute("pipelinerun-uid-1")
+            self.assertEqual(outcome["tests_added"], 1)
+            self.assertEqual(stub.posts, 1)
         finally:
             stub.close()
 
