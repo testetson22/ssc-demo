@@ -8,18 +8,19 @@ metadata:
   name: agentic-test-generation-atg
 spec:
   description: >-
-    TSSC consumer path for an ATG-pinned Java checkout. The legacy
+    TSSC consumer path for the ATG-pinned Java checkout. The legacy
     agentic-test-generation Pipeline remains unchanged and available for
-    rollback. This demo Pipeline pins its checkout to the revision configured
-    by the ATG profile and fails before submitting if the clone differs.
+    rollback. This demo Pipeline clones the TSSC GitLab project, fails before
+    submitting if the clone is not clean at the expected commit, and binds ATG
+    to that exact checkout revision through the request-pinned source contract.
   params:
     - name: git-url
       type: string
       description: Source repository or mirror containing the pinned commit.
     - name: revision
       type: string
-      description: Must match the immutable revision configured in ATG.
-      default: 01a18a1b40e151ffcc1d7bef86bf335f87999750
+      description: Must match the immutable revision resolved by the TSSC clone.
+      default: 8d08ccfff213d3046e3ad7e78e0bd4d43b800c6a
     - name: subdirectory
       type: string
       default: source
@@ -55,11 +56,31 @@ spec:
       description: Issue number linked from the generated-tests PR/MR.
     - name: test-instructions
       type: string
-      description: Broad test-generation objective sent to ATG.
+      description: Canonical objective statement bound at ATG admission.
       default: >-
-        Add deterministic, offline unit tests for public service and business
-        behavior that is not currently covered. Do not change production code,
-        dependencies, or non-test files.
+        Evaluate the existing JUnit unit tests and identify one useful behavior
+        in the public service or business logic whose coverage could be
+        improved. Describe the observable behavior to verify and cite the
+        evidence for expecting it. Prioritize focused, deterministic tests that
+        need no network or live database. If no supported gap is evident within
+        the supplied scope, report that rather than proposing a test.
+    - name: atg-objective-id
+      type: string
+      description: Canonical atg.objective identifier bound at ATG admission.
+      default: tssc-unit-additive
+    - name: atg-objective-kind
+      type: string
+      default: coverage
+    - name: atg-objective-priority
+      type: string
+      default: medium
+    - name: atg-objective-acceptance
+      type: string
+      description: JSON array of canonical acceptance criteria.
+      default: >-
+        ["Add coverage without changing production code, existing test
+        behavior, or existing assertions.", "Base any expected behavior on
+        supplied evidence and preserve uncertainty when intent is unresolved."]
     - name: agent-image
       type: string
       default: quay.io/sscdemo/ai-agent-maven-aider:v1.0.1
@@ -68,16 +89,16 @@ spec:
       default: http://atg-demo-run3-standalone-atg.atg-demo-flpath-5195.svc:8080
     - name: atg-repository-url
       type: string
-      default: https://github.com/lzspangler/spring-boot-example-application
+      default: https://gitlab-gitlab.apps.ocp-edge94.qe.lab.redhat.com/development/spring-boot-example-application.git
     - name: atg-profile-id
       type: string
       default: ssc-java17-maven
     - name: atg-profile-version
       type: string
-      default: 1.0.10
+      default: 1.0.6
     - name: atg-profile-digest
       type: string
-      default: sha256:3bd217ac79ba422cc5c846a405fb45dab5567ca027375138345268c22c1b3bc5
+      default: sha256:c94f4e0a2d180fb7aa46e7abd579a28e070c24b884b7b05d7af2189b6383abfd
     - name: atg-subdirectory
       type: string
       default: .
@@ -189,6 +210,14 @@ spec:
           value: $(params.issue-iid)
         - name: TEST_INSTRUCTIONS
           value: $(params.test-instructions)
+        - name: ATG_OBJECTIVE_ID
+          value: $(params.atg-objective-id)
+        - name: ATG_OBJECTIVE_KIND
+          value: $(params.atg-objective-kind)
+        - name: ATG_OBJECTIVE_PRIORITY
+          value: $(params.atg-objective-priority)
+        - name: ATG_OBJECTIVE_ACCEPTANCE
+          value: $(params.atg-objective-acceptance)
         - name: ATG_CLIENT_IMAGE
           value: $(params.agent-image)
         - name: ATG_POLL_INTERVAL

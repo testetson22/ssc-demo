@@ -187,6 +187,8 @@ class ATGConsumer:
         pinned_commit: str, repository_url: str, profile_id: str, profile_version: str,
         profile_digest: str, atg_subdirectory: str, atg_base_branch: str, base_branch: str,
         issue_iid: str, objective: str,
+        objective_id: str, objective_kind: str = "coverage", objective_priority: str = "medium",
+        objective_acceptance: list[str] | tuple[str, ...] = (),
         review_mode: str = "automatic", poll_interval: float = 5.0, timeout: float = 1800.0,
         opener=None, clock=time.monotonic, sleeper=time.sleep,
     ) -> None:
@@ -198,6 +200,15 @@ class ATGConsumer:
         if not valid_digest(profile_digest) or not profile_id or not profile_version or review_mode != "automatic":
             raise ConsumerError("invalid_atg_profile_configuration")
         if not issue_iid or not objective.strip() or poll_interval <= 0 or timeout <= 0:
+            raise ConsumerError("invalid_atg_request_configuration")
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}", objective_id) is None:
+            raise ConsumerError("invalid_atg_request_configuration")
+        if objective_kind not in ("regression", "behavior", "security", "compatibility", "coverage"):
+            raise ConsumerError("invalid_atg_request_configuration")
+        if objective_priority not in ("low", "medium", "high", "critical"):
+            raise ConsumerError("invalid_atg_request_configuration")
+        acceptance = list(objective_acceptance)
+        if not 1 <= len(acceptance) <= 16 or any(not criterion.strip() or len(criterion) > 1024 for criterion in acceptance):
             raise ConsumerError("invalid_atg_request_configuration")
         self.api_url = api_url.rstrip("/")
         self.token = self._read_token(token_file)
@@ -215,6 +226,10 @@ class ATGConsumer:
         self.base_branch = base_branch
         self.issue_iid = issue_iid
         self.objective = objective
+        self.objective_id = objective_id
+        self.objective_kind = objective_kind
+        self.objective_priority = objective_priority
+        self.objective_acceptance = acceptance
         self.review_mode = review_mode
         self.poll_interval = poll_interval
         self.timeout = timeout
@@ -305,7 +320,18 @@ class ATGConsumer:
             raise ConsumerError("invalid_idempotency_key")
         request = {
             "issue_iid": self.issue_iid,
-            "objective": self.objective,
+            "revision": self.pinned_commit,
+            "canonical_objective": {
+                "contract": "atg.objective",
+                "version": "1.0",
+                "objective_id": self.objective_id,
+                "statement": self.objective,
+                "kind": self.objective_kind,
+                "priority": self.objective_priority,
+                "acceptance": self.objective_acceptance,
+                "evidence_refs": [],
+            },
+            "requested_capabilities": ["local-test-generation"],
             "required_review_mode": self.review_mode,
         }
         body = json.dumps(request, separators=(",", ":")).encode("utf-8")
@@ -462,6 +488,10 @@ def main() -> int:
             atg_base_branch=env["ATG_BASE_BRANCH"], base_branch=env["BASE_BRANCH"],
             issue_iid=env["ISSUE_IID"],
             objective=env["ATG_OBJECTIVE"], review_mode=env.get("ATG_REVIEW_MODE", "automatic"),
+            objective_id=env.get("ATG_OBJECTIVE_ID", ""),
+            objective_kind=env.get("ATG_OBJECTIVE_KIND", "coverage"),
+            objective_priority=env.get("ATG_OBJECTIVE_PRIORITY", "medium"),
+            objective_acceptance=json.loads(env["ATG_OBJECTIVE_ACCEPTANCE"]) if env.get("ATG_OBJECTIVE_ACCEPTANCE") else [],
             poll_interval=args.poll_interval, timeout=args.timeout,
         )
         run_id = consumer.run_id

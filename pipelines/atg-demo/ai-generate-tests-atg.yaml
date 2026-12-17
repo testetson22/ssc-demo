@@ -48,6 +48,20 @@ spec:
     - name: TEST_INSTRUCTIONS
       type: string
       description: Unit-test objective passed to ATG.
+    - name: ATG_OBJECTIVE_ID
+      type: string
+      description: Canonical atg.objective identifier bound at ATG admission.
+    - name: ATG_OBJECTIVE_KIND
+      type: string
+      description: Canonical objective kind (regression, behavior, security, compatibility, coverage).
+      default: coverage
+    - name: ATG_OBJECTIVE_PRIORITY
+      type: string
+      description: Canonical objective priority.
+      default: medium
+    - name: ATG_OBJECTIVE_ACCEPTANCE
+      type: string
+      description: JSON array of acceptance criteria bound at ATG admission.
     - name: ATG_CLIENT_IMAGE
       type: string
       description: Python 3.11 and Git image used by the API-only client.
@@ -134,6 +148,14 @@ spec:
           value: $(params.ISSUE_IID)
         - name: ATG_OBJECTIVE
           value: $(params.TEST_INSTRUCTIONS)
+        - name: ATG_OBJECTIVE_ID
+          value: $(params.ATG_OBJECTIVE_ID)
+        - name: ATG_OBJECTIVE_KIND
+          value: $(params.ATG_OBJECTIVE_KIND)
+        - name: ATG_OBJECTIVE_PRIORITY
+          value: $(params.ATG_OBJECTIVE_PRIORITY)
+        - name: ATG_OBJECTIVE_ACCEPTANCE
+          value: $(params.ATG_OBJECTIVE_ACCEPTANCE)
         - name: ATG_REVIEW_MODE
           value: automatic
         - name: ATG_POLL_INTERVAL

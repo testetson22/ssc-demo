@@ -189,6 +189,10 @@ class ATGConsumerTests(unittest.TestCase):
             "base_branch": "main",
             "issue_iid": "5195",
             "objective": "Add focused unit tests for the requested gap",
+            "objective_id": "tssc-unit-additive",
+            "objective_kind": "coverage",
+            "objective_priority": "medium",
+            "objective_acceptance": ["Only add new test files."],
             "poll_interval": 0.01,
             "timeout": 1.0,
         }
@@ -212,6 +216,17 @@ class ATGConsumerTests(unittest.TestCase):
             self.assertEqual(stub.authorization, "Bearer test-token-that-is-long-enough-for-validation")
             self.assertEqual(stub.request["required_review_mode"], "automatic")
             self.assertEqual(stub.request["issue_iid"], "5195")
+            self.assertEqual(stub.request["revision"], self.expected_commit)
+            self.assertEqual(stub.request["requested_capabilities"], ["local-test-generation"])
+            objective = stub.request["canonical_objective"]
+            self.assertEqual(objective["contract"], "atg.objective")
+            self.assertEqual(objective["version"], "1.0")
+            self.assertEqual(objective["objective_id"], "tssc-unit-additive")
+            self.assertEqual(objective["statement"], "Add focused unit tests for the requested gap")
+            self.assertEqual(objective["kind"], "coverage")
+            self.assertEqual(objective["priority"], "medium")
+            self.assertEqual(objective["acceptance"], ["Only add new test files."])
+            self.assertEqual(objective["evidence_refs"], [])
             self.assertTrue(stub.idempotency_key.startswith("tssc-"))
             self.assertEqual(stub.reviews, 0)
         finally:
