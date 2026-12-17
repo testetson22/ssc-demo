@@ -109,8 +109,10 @@ def validate_clean_checkout(root: Path, expected_commit: str) -> None:
     actual = git(root, "rev-parse", "HEAD").decode("ascii", errors="strict").strip()
     if actual != expected_commit:
         raise ConsumerError("checkout_commit_mismatch")
-    if git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all"):
-        raise ConsumerError("checkout_not_clean")
+    dirty = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    if dirty:
+        entries = [entry.decode("utf-8", "replace") for entry in dirty.split(b"\0") if entry]
+        raise ConsumerError("checkout_not_clean:" + "|".join(entries)[:256])
 
 
 def validate_patch_paths(root: Path, patch: bytes, expected_paths: Any) -> list[str]:
