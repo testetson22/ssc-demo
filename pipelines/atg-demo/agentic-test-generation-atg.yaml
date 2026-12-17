@@ -241,8 +241,12 @@ spec:
           operator: notin
           values: ["0"]
       params:
+        # `test`, NOT `verify`, matching the legacy unit pipeline: the patch
+        # carries unit tests only, while `verify` runs the failsafe phase and
+        # the app's pom binds **/*FT.java there -- RestAssured against
+        # APP_BASE_URL, which plain pipeline runs do not provide.
         - name: GOALS
-          value: ["verify"]
+          value: ["test"]
         - name: SUBDIRECTORY
           value: $(params.subdirectory)
       workspaces:
