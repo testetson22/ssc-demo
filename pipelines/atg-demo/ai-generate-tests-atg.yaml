@@ -66,6 +66,9 @@ spec:
       type: string
       description: Python 3.11 and Git image used by the API-only client.
       default: quay.io/sscdemo/ai-agent-maven-aider:v1.0.1
+    - name: PIPELINE_RUN_UID
+      type: string
+      description: PipelineRun UID seeding the ATG idempotency key.
     - name: ATG_POLL_INTERVAL
       type: string
       default: "5"
@@ -125,7 +128,7 @@ spec:
         - name: ATG_AUTH_PATH
           value: $(workspaces.atg-auth.path)
         - name: ATG_PIPELINE_RUN_UID
-          value: $(context.pipelineRun.uid)
+          value: $(params.PIPELINE_RUN_UID)
         - name: ATG_API_URL
           value: $(params.ATG_API_URL)
         - name: ATG_PINNED_COMMIT

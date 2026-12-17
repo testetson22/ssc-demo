@@ -224,6 +224,8 @@ spec:
           value: $(params.atg-poll-interval)
         - name: ATG_TIMEOUT_SECONDS
           value: $(params.atg-timeout-seconds)
+        - name: PIPELINE_RUN_UID
+          value: $(context.pipelineRun.uid)
       workspaces:
         - name: source
           workspace: workspace
