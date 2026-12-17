@@ -98,7 +98,7 @@ spec:
       default: 1.0.6
     - name: atg-profile-digest
       type: string
-      default: sha256:c94f4e0a2d180fb7aa46e7abd579a28e070c24b884b7b05d7af2189b6383abfd
+      default: sha256:a0f5829eb6fdab67a2fa1c2bd2c2a0ae7181985b1464c051291776fa87e3b557
     - name: atg-subdirectory
       type: string
       default: .
