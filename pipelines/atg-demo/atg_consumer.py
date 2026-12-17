@@ -163,6 +163,10 @@ def validate_patch_paths(root: Path, patch: bytes, expected_paths: Any) -> list[
 
 
 def apply_patch_atomically(root: Path, patch: bytes, paths: list[str]) -> None:
+    # Untracked files that existed before the patch (for example the Maven
+    # task's build-support files) are tolerated; the patch must add exactly
+    # its own paths on top of them.
+    pre_existing = set(git(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"))
     git(root, "apply", "--check", "--", input_data=patch)
     git(root, "apply", "--", input_data=patch)
     records = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all").split(b"\0")
@@ -173,8 +177,11 @@ def apply_patch_atomically(root: Path, patch: bytes, paths: list[str]) -> None:
         if not record.startswith(b"?? "):
             rollback_new_files(root, paths)
             raise ConsumerError("workspace_changed_during_patch")
+        name = record[3:]
+        if name in pre_existing:
+            continue
         try:
-            changed.append(validate_path(record[3:].decode("utf-8", errors="strict")))
+            changed.append(validate_path(name.decode("utf-8", errors="strict")))
         except (UnicodeDecodeError, ConsumerError):
             rollback_new_files(root, paths)
             raise ConsumerError("workspace_changed_during_patch")
