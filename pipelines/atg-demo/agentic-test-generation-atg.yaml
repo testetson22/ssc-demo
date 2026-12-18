@@ -230,6 +230,10 @@ spec:
           value: $(params.atg-objective-priority)
         - name: ATG_OBJECTIVE_ACCEPTANCE
           value: $(params.atg-objective-acceptance)
+        - name: ATG_DRIVER_TYPE
+          value: $(params.atg-driver-type)
+        - name: ATG_CONTEXT_INPUT
+          value: $(params.atg-context-input)
         - name: ATG_CLIENT_IMAGE
           value: $(params.agent-image)
         - name: ATG_POLL_INTERVAL
