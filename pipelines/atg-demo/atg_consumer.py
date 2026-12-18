@@ -103,12 +103,16 @@ def tracked_path_exists(root: Path, path: str) -> bool:
     return git(root, "ls-tree", "-r", "--name-only", "HEAD", "--", path) == (path + "\n").encode()
 
 
-def validate_clean_checkout(root: Path, expected_commit: str) -> None:
+def validate_clean_checkout(root: Path, expected_commit: str, *, require_match: bool = True) -> None:
     if COMMIT_RE.fullmatch(expected_commit) is None:
         raise ConsumerError("invalid_pinned_commit")
     actual = git(root, "rev-parse", "HEAD").decode("ascii", errors="strict").strip()
-    if actual != expected_commit:
-        raise ConsumerError("checkout_commit_mismatch")
+    if require_match:
+        if actual != expected_commit:
+            raise ConsumerError("checkout_commit_mismatch")
+    elif actual == expected_commit:
+        # A differential candidate checkout must differ from the affected base.
+        raise ConsumerError("invalid_candidate_checkout")
     # Tracked files must be unmodified. The shared Maven task intentionally
     # leaves untracked build-support files (for example maven-generate/
     # settings.xml) in the workspace; those sit outside the source tree and
@@ -210,6 +214,7 @@ class ATGConsumer:
         issue_iid: str, objective: str,
         objective_id: str, objective_kind: str = "coverage", objective_priority: str = "medium",
         objective_acceptance: list[str] | tuple[str, ...] = (),
+        driver_type: str = "", context_input: dict[str, Any] | None = None,
         review_mode: str = "automatic", poll_interval: float = 5.0, timeout: float = 1800.0,
         opener=None, clock=time.monotonic, sleeper=time.sleep,
     ) -> None:
@@ -231,6 +236,12 @@ class ATGConsumer:
         acceptance = list(objective_acceptance)
         if not 1 <= len(acceptance) <= 16 or any(not criterion.strip() or len(criterion) > 1024 for criterion in acceptance):
             raise ConsumerError("invalid_atg_request_configuration")
+        if driver_type not in ("", "pull_request", "dependency_change", "vulnerability", "bug_report",
+                               "contract_change", "test_gap", "user_objective", "scheduled"):
+            raise ConsumerError("invalid_atg_request_configuration")
+        if context_input is not None and (not isinstance(context_input, dict)
+                                          or len(json.dumps(context_input).encode("utf-8")) > 65536):
+            raise ConsumerError("invalid_atg_request_configuration")
         self.api_url = api_url.rstrip("/")
         self.token = self._read_token(token_file)
         self.workspace = workspace.resolve(strict=True)
@@ -251,6 +262,9 @@ class ATGConsumer:
         self.objective_kind = objective_kind
         self.objective_priority = objective_priority
         self.objective_acceptance = acceptance
+        self.driver_type = driver_type
+        self.context_input = context_input
+        self.candidate_commit = ""
         self.review_mode = review_mode
         self.poll_interval = poll_interval
         self.timeout = timeout
@@ -317,6 +331,7 @@ class ATGConsumer:
         if (
             canonical_repository(str(request.get("repository_url", ""))) != self.repository_url
             or request.get("revision") != self.pinned_commit
+            or (self.driver_type == "vulnerability" and request.get("candidate_revision") != self.candidate_commit)
             or request.get("subdirectory") != self.atg_subdirectory
             or request.get("base_branch") != self.atg_base_branch
             or request.get("profile_id") != self.profile_id
@@ -334,12 +349,22 @@ class ATGConsumer:
         self._validate_request_identity(run.get("request"))
 
     def execute(self, pipeline_run_uid: str) -> dict[str, Any]:
-        validate_clean_checkout(self.source_root, self.pinned_commit)
+        if self.driver_type == "vulnerability":
+            # Vulnerability mode: the workspace IS the fix candidate and the
+            # pinned commit is the affected base. ATG clones and verifies both
+            # immutable subjects; the patch is applied to this candidate tree.
+            validate_clean_checkout(self.source_root, self.pinned_commit, require_match=False)
+            self.candidate_commit = git(self.source_root, "rev-parse", "HEAD").decode("ascii", errors="strict").strip()
+            if COMMIT_RE.fullmatch(self.candidate_commit) is None:
+                raise ConsumerError("invalid_candidate_checkout")
+        else:
+            validate_clean_checkout(self.source_root, self.pinned_commit)
         if not self.atg_base_branch or self.base_branch != self.atg_base_branch:
             raise ConsumerError("base_branch_mismatch")
         if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", pipeline_run_uid) is None:
             raise ConsumerError("invalid_pipeline_run_identity")
-        idempotency = "tssc-" + hashlib.sha256(f"{pipeline_run_uid}\n{self.pinned_commit}".encode()).hexdigest()
+        idempotency = "tssc-" + hashlib.sha256(
+            f"{pipeline_run_uid}\n{self.pinned_commit}\n{self.candidate_commit}".encode()).hexdigest()
         if IDEMPOTENCY_RE.fullmatch(idempotency) is None:
             raise ConsumerError("invalid_idempotency_key")
         request = {
@@ -358,6 +383,12 @@ class ATGConsumer:
             "requested_capabilities": ["local-test-generation"],
             "required_review_mode": self.review_mode,
         }
+        if self.driver_type:
+            request["canonical_objective"]["driver_type"] = self.driver_type
+            if self.driver_type == "vulnerability":
+                request["candidate_revision"] = self.candidate_commit
+        if self.context_input is not None:
+            request["context_input"] = self.context_input
         body = json.dumps(request, separators=(",", ":")).encode("utf-8")
         response = self._post_idempotent(body, idempotency)
         run = response.get("run")
@@ -516,6 +547,8 @@ def main() -> int:
             objective_kind=env.get("ATG_OBJECTIVE_KIND", "coverage"),
             objective_priority=env.get("ATG_OBJECTIVE_PRIORITY", "medium"),
             objective_acceptance=json.loads(env["ATG_OBJECTIVE_ACCEPTANCE"]) if env.get("ATG_OBJECTIVE_ACCEPTANCE") else [],
+            driver_type=env.get("ATG_DRIVER_TYPE", ""),
+            context_input=json.loads(env["ATG_CONTEXT_INPUT"]) if env.get("ATG_CONTEXT_INPUT") else None,
             poll_interval=args.poll_interval, timeout=args.timeout,
         )
         run_id = consumer.run_id

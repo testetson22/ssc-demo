@@ -29,7 +29,8 @@ PATCH = (
 
 
 class StubATG:
-    def __init__(self, *, status="completed", tests_added=1, paths=None, patch=PATCH, patch_digest=None):
+    def __init__(self, *, status="completed", tests_added=1, paths=None, patch=PATCH, patch_digest=None,
+                 revision=COMMIT, candidate_revision=None):
         self.status = status
         self.tests_added = tests_added
         self.paths = [TEST_PATH] if paths is None and tests_added else (paths or [])
@@ -45,7 +46,8 @@ class StubATG:
         self.authorization = None
         self.run_id = "testgen-run-" + "c" * 32
         self.test_artifact_digest = "sha256:" + "e" * 64 if tests_added else ""
-        self.revision = COMMIT
+        self.revision = revision
+        self.candidate_revision = candidate_revision
         self.run = self.make_run()
         self.manifest = self.make_manifest()
         self.result_ref = "sha256:" + hashlib.sha256(self.manifest).hexdigest()
@@ -101,20 +103,23 @@ class StubATG:
         self.url = f"http://127.0.0.1:{self.server.server_port}"
 
     def make_run(self):
+        request = {
+            "repository_url": REPOSITORY + ".git",
+            "revision": self.revision,
+            "subdirectory": ".",
+            "base_branch": "main",
+            "issue_iid": "5195",
+            "profile_id": "ssc-java17-maven",
+            "profile_version": "1.0.10",
+            "profile_digest": PROFILE_DIGEST,
+            "generation": {"objective": "Add focused unit tests for the requested gap"},
+        }
+        if self.candidate_revision:
+            request["candidate_revision"] = self.candidate_revision
         return {
             "run_id": self.run_id,
             "status": self.status,
-            "request": {
-                "repository_url": REPOSITORY + ".git",
-                "revision": self.revision,
-                "subdirectory": ".",
-                "base_branch": "main",
-                "issue_iid": "5195",
-                "profile_id": "ssc-java17-maven",
-                "profile_version": "1.0.10",
-                "profile_digest": PROFILE_DIGEST,
-                "generation": {"objective": "Add focused unit tests for the requested gap"},
-            },
+            "request": request,
             "tests_added": self.tests_added,
             "changed_test_paths": self.paths,
             "patch_digest": self.patch_digest if self.tests_added else "",
@@ -269,6 +274,47 @@ class ATGConsumerTests(unittest.TestCase):
             outcome = self.make_client(stub).execute("pipelinerun-uid-1")
             self.assertEqual(outcome["tests_added"], 1)
             self.assertEqual(stub.posts, 1)
+        finally:
+            stub.close()
+
+    def test_vulnerability_mode_submits_and_binds_both_subjects(self):
+        base = "f" * 40
+        stub = StubATG()
+        try:
+            client = self.make_client(
+                stub,
+                pinned_commit=base,
+                objective_kind="security",
+                driver_type="vulnerability",
+                context_input={"canonical_record": {"fixed": "6.4.0"}},
+            )
+            stub.revision = base
+            stub.candidate_revision = self.expected_commit
+            stub.run = stub.make_run()
+            stub.manifest = stub.make_manifest()
+            stub.result_ref = "sha256:" + hashlib.sha256(stub.manifest).hexdigest()
+            stub.run["result_artifact_ref"] = stub.result_ref
+            outcome = client.execute("pipelinerun-uid-cve")
+            self.assertEqual(outcome["tests_added"], 1)
+            self.assertEqual(stub.request["revision"], base)
+            self.assertEqual(stub.request["candidate_revision"], self.expected_commit)
+            self.assertEqual(stub.request["canonical_objective"]["driver_type"], "vulnerability")
+            self.assertEqual(stub.request["context_input"]["canonical_record"]["fixed"], "6.4.0")
+            self.assertEqual(stub.posts, 1)
+        finally:
+            stub.close()
+
+    def test_vulnerability_mode_rejects_candidate_equal_to_base(self):
+        stub = StubATG()
+        try:
+            client = self.make_client(
+                stub,
+                pinned_commit=self.expected_commit,
+                driver_type="vulnerability",
+            )
+            with self.assertRaisesRegex(ConsumerError, "invalid_candidate_checkout"):
+                client.execute("pipelinerun-uid-cve")
+            self.assertEqual(stub.posts, 0)
         finally:
             stub.close()
 

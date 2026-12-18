@@ -19,7 +19,7 @@ spec:
       description: Source repository or mirror containing the pinned commit.
     - name: revision
       type: string
-      description: Must match the immutable revision resolved by the TSSC clone.
+      description: Immutable affected-base revision submitted to ATG as the differential base subject.
       default: 8d08ccfff213d3046e3ad7e78e0bd4d43b800c6a
     - name: subdirectory
       type: string
@@ -81,6 +81,18 @@ spec:
         ["Add coverage without changing production code, existing test
         behavior, or existing assertions.", "Base any expected behavior on
         supplied evidence and preserve uncertainty when intent is unresolved."]
+    - name: atg-driver-type
+      type: string
+      description: Canonical objective driver type; "vulnerability" switches the flow into differential mode.
+      default: ""
+    - name: atg-context-input
+      type: string
+      description: JSON context input with bounded CVE evidence; required for the vulnerability driver.
+      default: ""
+    - name: checkout-ref
+      type: string
+      description: Revision the pipeline clones; the fix branch for vulnerability runs, otherwise the base commit.
+      default: 8d08ccfff213d3046e3ad7e78e0bd4d43b800c6a
     - name: agent-image
       type: string
       default: quay.io/sscdemo/ai-agent-maven-aider:v1.0.1
@@ -137,7 +149,7 @@ spec:
         - name: url
           value: $(params.git-url)
         - name: revision
-          value: $(params.revision)
+          value: $(params.checkout-ref)
       taskRef:
         name: git-clone
       workspaces:

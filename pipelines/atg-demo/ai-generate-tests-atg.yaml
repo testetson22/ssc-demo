@@ -69,6 +69,14 @@ spec:
     - name: PIPELINE_RUN_UID
       type: string
       description: PipelineRun UID seeding the ATG idempotency key.
+    - name: ATG_DRIVER_TYPE
+      type: string
+      description: Canonical objective driver type; "vulnerability" switches the consumer into differential mode.
+      default: ""
+    - name: ATG_CONTEXT_INPUT
+      type: string
+      description: JSON context input carrying bounded CVE evidence for the objective.
+      default: ""
     - name: ATG_POLL_INTERVAL
       type: string
       default: "5"
@@ -159,6 +167,10 @@ spec:
           value: $(params.ATG_OBJECTIVE_PRIORITY)
         - name: ATG_OBJECTIVE_ACCEPTANCE
           value: $(params.ATG_OBJECTIVE_ACCEPTANCE)
+        - name: ATG_DRIVER_TYPE
+          value: $(params.ATG_DRIVER_TYPE)
+        - name: ATG_CONTEXT_INPUT
+          value: $(params.ATG_CONTEXT_INPUT)
         - name: ATG_REVIEW_MODE
           value: automatic
         - name: ATG_POLL_INTERVAL
